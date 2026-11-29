@@ -1248,6 +1248,25 @@
     .rd-cats.rd-cats-open{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 0;padding:0;overflow:visible}
     .rd-cats.rd-cats-open .rd-cat{white-space:normal;line-height:1.25;min-height:46px;padding:8px 12px!important;border-radius:14px!important;text-align:left;font-size:14px}
   }
+
+  /* floating add-to-cart bar (2026-11-29) */
+  .rd-addbar{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;z-index:51;width:min(620px,calc(100% - 20px));display:flex;align-items:center;gap:12px;padding:10px 10px 10px 18px;border-radius:999px;background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);border:1px solid rgba(0,0,0,.06);box-shadow:0 12px 34px rgba(0,0,0,.18)}
+  .rd-addbar-info{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.25}
+  .rd-addbar-info b{font-size:15px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rd-addbar-info span{font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rd-addbar-qty{flex:none}
+  .rd-addbar-qty .qty-val{display:inline-flex;align-items:center;justify-content:center;min-width:28px}
+  .rd-addbar-btn{flex:none;border:0;cursor:pointer;color:#fff;font-weight:600;font-size:15px;padding:12px 20px;border-radius:999px;background:linear-gradient(90deg,#7A0026,#C8102E);box-shadow:0 4px 14px rgba(200,16,46,.35);white-space:nowrap}
+  .rd-addbar-btn:active{transform:scale(.97)}
+  @media (max-width:1023px){.rd-addbar.rd-addbar-up{bottom:84px}}
+  @media (max-width:640px){
+    .rd-addbar{flex-wrap:wrap;border-radius:22px;padding:10px 10px 10px 14px;gap:8px 10px}
+    .rd-addbar-info{flex:1 1 100%}
+    .rd-addbar-info b,.rd-addbar-info span{white-space:normal}
+    .rd-addbar-btn{flex:1;padding:12px 14px}
+    .rd-addbar.rd-addbar-up{bottom:84px}
+    .toast{bottom:150px}
+  }
 </style>
 </head>
 <body>
@@ -1714,7 +1733,7 @@
  <div class="compare-b-hint" x-show="compareB.modelIndices.length === 0">เลือกอย่างน้อย 1 รุ่นเพื่อดูตารางเปรียบเทียบ</div>
  </div>
 
- <div class="mt-4 qty-add-row">
+ <div class="mt-4 qty-add-row" id="rd-addrow">
  <div class="flex items-center gap-2">
  <span class="qty-label">จำนวน</span>
  <div class="qty-stepper">
@@ -2151,6 +2170,19 @@
 
  
   
+ <!-- RD: floating add-to-cart bar (2026-11-29) -->
+ <div class="rd-addbar" :class="cart.length > 0 ? 'rd-addbar-up' : ''" x-show="calculatorMode === 'normal' && hasModelSelected() && picker.plan !== '' && !addRowInView" x-transition.opacity x-cloak>
+  <div class="rd-addbar-info">
+   <b x-text="currentModel()?.code || ''"></b>
+   <span x-text="(() => { const p = currentModel()?.plans?.[picker.plan]; if (!p) return ''; return termYearsOnly(p) + ' · ' + serviceTypeTag(p.serviceType) + ' · ฿' + (p.outright ? p.advancePayment : p.effectiveMonthly).toLocaleString() + (p.outright ? '' : '/ด.'); })()"></span>
+  </div>
+  <div class="qty-stepper rd-addbar-qty">
+   <button type="button" @click="picker.qty = clampQty((Number(picker.qty)||1) - 1)" :disabled="(Number(picker.qty)||1) <= 1" aria-label="ลดจำนวน">−</button>
+   <span class="qty-val" x-text="Number(picker.qty)||1"></span>
+   <button type="button" @click="picker.qty = clampQty((Number(picker.qty)||1) + 1)" :disabled="(Number(picker.qty)||1) >= 9999" aria-label="เพิ่มจำนวน">+</button>
+  </div>
+  <button type="button" class="rd-addbar-btn" @click="addToCart()">+ เพิ่มเข้ารายการ</button>
+ </div>
  <!-- RD: mobile summary bar -->
  <div class="rd-mbar" x-show="calculatorMode === 'normal' && cart.length > 0" x-cloak>
   <div><span>จ่ายครั้งแรก</span><b x-text="'฿' + fmtMoney(firstPaymentTotal())"></b></div>
@@ -2350,10 +2382,11 @@ function lgCalculator() {
  /** ใบสรุป/ใบเสนอ: false = ผ่อนรายเดือน · true = จ่ายครั้งเดียว (รวมทุกงวดทั้งสัญญา ราคาเดิม) */
  quotePayOnce: false,
  showCompareModels: false,
+ addRowInView: false,
  compareB: { term: '5Y', serviceType: 'Visit', modelIndices: [] },
  cart: [],
  toast: { show: false, msg: '' },
- buildVersion: '2026.11.23-v1',
+ buildVersion: '2026.11.29-v1',
  summaryAudience: 'product',
  summaryAudienceLabel() {
  return {general:'แบบทั่วไป', credit:'แบบบัตรเครดิต', account:'แบบหักบัญชีอัตโนมัติ', product:'เฉพาะสินค้าและราคา'}[this.summaryAudience] || 'แบบทั่วไป';
@@ -3586,6 +3619,7 @@ function lgCalculator() {
  return n;
  },
  init() {
+ this.$nextTick(() => { const el = document.getElementById('rd-addrow'); if (el && 'IntersectionObserver' in window) { new IntersectionObserver((es) => { this.addRowInView = es[0].isIntersecting; }, { threshold: 0.6 }).observe(el); } });
  try {
  const saved = localStorage.getItem('lgPromoConfig');
  if (saved) {
